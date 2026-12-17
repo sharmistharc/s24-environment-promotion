@@ -1,0 +1,89 @@
+name: S24 Dev
+
+# A pull request or a push to main that changes the code starts this workflow. You can also start it by hand.
+on:
+  pull_request:
+    branches: [main]
+    paths: ['.github/workflows/s24-dev.yml']
+  push:
+    branches: [main]
+    paths: ['.github/workflows/s24-dev.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: s24-dev-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  verify:
+    name: Verify release
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: code
+    steps:
+      - name: Checkout release revision
+        uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - name: Set up Python3
+        uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+      - name: Check Python syntax
+        run: python3 -X utf8 -m compileall -q notebooks tests
+      - name: Run application tests
+        run: python3 -X utf8 -m unittest discover -s tests -v
+
+  deploy_dev:
+    name: Deploy to Dev
+    needs: verify
+    if: success() && github.ref == 'refs/heads/main' && vars.PROMO_ENABLED == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: code
+    steps:
+      - name: Checkout same release revision
+        uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - name: Install Databricks CLI
+        uses: databricks/setup-cli@v1.31.0
+        with:
+          version: 0.298.0
+      - name: Sign in, validate and deploy to Dev
+        shell: bash
+        env:
+          DATABRICKS_AUTH_TYPE: pat
+          DATABRICKS_HOST: ${{ vars.DATABRICKS_HOST }}
+          DATABRICKS_TOKEN: ${{ secrets.DATABRICKS_TOKEN }}
+          EXPECTED_USER: ${{ vars.PROMO_EXPECTED_USER }}
+        run: |
+          set -euo pipefail
+          : "${DATABRICKS_HOST:?Missing DATABRICKS_HOST variable}"
+          : "${DATABRICKS_TOKEN:?Missing DATABRICKS_TOKEN secret}"
+          : "${EXPECTED_USER:?Missing PROMO_EXPECTED_USER variable}"
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          databricks --version
+          echo '1. Check the identity'
+          databricks current-user me -o json | python3 -c 'import json, os, sys; user=json.load(sys.stdin).get("userName"); sys.exit("Unexpected Databricks identity") if user != os.environ["EXPECTED_USER"] else print("Databricks identity verified")'
+          echo "2. Validate Dev for commit $GITHUB_SHA"
+          databricks bundle validate -t promo_dev --var="release_sha=$GITHUB_SHA"
+          echo '3. Deploy Dev'
+          databricks bundle deploy -t promo_dev --var="release_sha=$GITHUB_SHA"
+          echo '4. Show the deployed resources'
+          databricks bundle summary -t promo_dev --var="release_sha=$GITHUB_SHA"
+      - name: Write the release summary
+        run: |
+          {
+            echo '### EcomSphere deployed to Dev'
+            echo "- Commit ID (SHA): \`$GITHUB_SHA\`"
+            echo '- Target: `promo_dev`'
+            echo '- Next: promote this commit ID to Test'
+          } >> "$GITHUB_STEP_SUMMARY"

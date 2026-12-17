@@ -29,3 +29,31 @@ targets:
       deployment:
         lock:
           enabled: true
+  promo_dev:
+    mode: development
+    variables:
+      catalog: cl_ex_24_dev
+      prefix: ecomsphere17_s24_dev
+    presets:
+      name_prefix: "[s24-dev ${workspace.current_user.short_name}] "
+      tags:
+        environment: dev
+        release_sha: ${var.release_sha}
+    bundle:
+      deployment:
+        lock:
+          enabled: true
+  promo_test:
+    mode: development
+    variables:
+      catalog: cl_ex_24_test
+      prefix: ecomsphere17_s24_test
+    presets:
+      name_prefix: "[s24-test ${workspace.current_user.short_name}] "
+      tags:
+        environment: test
+        release_sha: ${var.release_sha}
+    bundle:
+      deployment:
+        lock:
+          enabled: true
