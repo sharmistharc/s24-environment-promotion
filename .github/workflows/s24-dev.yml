@@ -24,7 +24,7 @@ jobs:
     timeout-minutes: 10
     defaults:
       run:
-        working-directory: code
+        working-directory: .
     steps:
       - name: Checkout release revision
         uses: actions/checkout@v6
