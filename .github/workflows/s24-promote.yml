@@ -1,0 +1,108 @@
+name: S24 Promote to Test
+
+# Manual only. You give the commit ID (SHA) to promote. A branch name is never accepted.
+on:
+  workflow_dispatch:
+    inputs:
+      commit_id:
+        description: 'Full 40-character commit ID (SHA) that Dev holds'
+        type: string
+        required: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: s24-promote-test
+  cancel-in-progress: false
+
+jobs:
+  promote:
+    name: Promote to Test
+    if: github.ref == 'refs/heads/main' && vars.PROMO_ENABLED == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Check the commit ID format
+        env:
+          COMMIT_ID: ${{ inputs.commit_id }}
+        run: |
+          set -euo pipefail
+          if ! [[ "$COMMIT_ID" =~ ^[0-9a-f]{40}$ ]]; then
+            echo "Enter the full 40-character commit ID, not a branch name or a short ID."
+            exit 1
+          fi
+      - name: Checkout the commit to promote
+        uses: actions/checkout@v6
+        with:
+          ref: ${{ inputs.commit_id }}
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Check the commit is on main
+        env:
+          COMMIT_ID: ${{ inputs.commit_id }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$COMMIT_ID"
+          if ! git merge-base --is-ancestor "$COMMIT_ID" origin/main; then
+            echo "This commit is not on main. Only commits merged to main can reach Test."
+            exit 1
+          fi
+      - name: Set up Python
+        uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+      - name: Run application tests on this commit
+        working-directory: .
+        run: python -X utf8 -m unittest discover -s tests -v
+      - name: Install Databricks CLI
+        uses: databricks/setup-cli@v1.31.0
+        with:
+          version: 0.298.0
+      - name: Sign in, check Dev, validate and deploy to Test
+        working-directory: .
+        shell: bash
+        env:
+          DATABRICKS_AUTH_TYPE: pat
+          DATABRICKS_HOST: ${{ vars.DATABRICKS_HOST }}
+          DATABRICKS_TOKEN: ${{ secrets.DATABRICKS_TOKEN }}
+          EXPECTED_USER: ${{ vars.PROMO_EXPECTED_USER }}
+          COMMIT_ID: ${{ inputs.commit_id }}
+        run: |
+          set -euo pipefail
+          : "${DATABRICKS_HOST:?Missing DATABRICKS_HOST variable}"
+          : "${DATABRICKS_TOKEN:?Missing DATABRICKS_TOKEN secret}"
+          : "${EXPECTED_USER:?Missing PROMO_EXPECTED_USER variable}"
+          databricks --version
+          echo '1. Check the identity'
+          databricks current-user me -o json | python3 -c 'import json, os, sys; user=json.load(sys.stdin).get("userName"); sys.exit("Unexpected Databricks identity") if user != os.environ["EXPECTED_USER"] else print("Databricks identity verified")'
+          echo '2. Check that Dev holds this commit ID'
+          databricks bundle summary -t promo_dev -o json > "$RUNNER_TEMP/dev-summary.json"
+          for JOB in ecomsphere_pipeline ecomsphere_reset; do
+            JOB_ID="$(python3 -c 'import json, sys; jobs = json.load(open(sys.argv[1])).get("resources", {}).get("jobs", {}); print(jobs.get(sys.argv[2], {}).get("id", ""))' "$RUNNER_TEMP/dev-summary.json" "$JOB")"
+            if [ -z "$JOB_ID" ]; then
+              echo "Dev has no deployment yet. Merge a release to Dev first."
+              exit 1
+            fi
+            DEV_ID="$(databricks jobs get "$JOB_ID" -o json | python3 -c 'import json, sys; print(json.load(sys.stdin).get("settings", {}).get("tags", {}).get("release_sha", "none"))')"
+            echo "Dev $JOB holds commit $DEV_ID"
+            if [ "$DEV_ID" != "$COMMIT_ID" ]; then
+              echo "Dev does not hold $COMMIT_ID. Test only receives what Dev holds."
+              exit 1
+            fi
+          done
+          echo "3. Validate Test for commit $COMMIT_ID"
+          databricks bundle validate -t promo_test --var="release_sha=$COMMIT_ID"
+          echo '4. Deploy Test'
+          databricks bundle deploy -t promo_test --var="release_sha=$COMMIT_ID"
+          echo '5. Show the deployed resources'
+          databricks bundle summary -t promo_test --var="release_sha=$COMMIT_ID"
+      - name: Write the promotion summary
+        env:
+          COMMIT_ID: ${{ inputs.commit_id }}
+        run: |
+          {
+            echo '### EcomSphere promoted to Test'
+            echo "- Commit ID (SHA): \`$COMMIT_ID\`"
+            echo '- Target: `promo_test`'
+          } >> "$GITHUB_STEP_SUMMARY"
