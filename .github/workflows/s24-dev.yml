@@ -42,12 +42,12 @@ jobs:
   deploy_dev:
     name: Deploy to Dev
     needs: verify
-    if: success() && github.ref == 'refs/heads/main' && vars.PROMO_ENABLED == 'true'
+    if: success() && github.ref == 'refs/heads/branch' && vars.PROMO_ENABLED == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     defaults:
       run:
-        working-directory: code
+        working-directory: .
     steps:
       - name: Checkout same release revision
         uses: actions/checkout@v6

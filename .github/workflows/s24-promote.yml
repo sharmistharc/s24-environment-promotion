@@ -19,7 +19,7 @@ concurrency:
 jobs:
   promote:
     name: Promote to Test
-    if: github.ref == 'refs/heads/main' && vars.PROMO_ENABLED == 'true'
+    if: github.ref == 'refs/heads/branch' && vars.PROMO_ENABLED == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -38,13 +38,13 @@ jobs:
           ref: ${{ inputs.commit_id }}
           fetch-depth: 0
           persist-credentials: false
-      - name: Check the commit is on main
+      - name: Check the commit is on branch
         env:
           COMMIT_ID: ${{ inputs.commit_id }}
         run: |
           set -euo pipefail
           test "$(git rev-parse HEAD)" = "$COMMIT_ID"
-          if ! git merge-base --is-ancestor "$COMMIT_ID" origin/main; then
+          if ! git merge-base --is-ancestor "$COMMIT_ID" origin/branch; then
             echo "This commit is not on main. Only commits merged to main can reach Test."
             exit 1
           fi
@@ -54,7 +54,7 @@ jobs:
           python-version: '3.12'
       - name: Run application tests on this commit
         working-directory: .
-        run: python -X utf8 -m unittest discover -s tests -v
+        run: python3 -X utf8 -m unittest discover -s tests -v
       - name: Install Databricks CLI
         uses: databricks/setup-cli@v1.31.0
         with:
