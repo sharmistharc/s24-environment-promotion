@@ -21,7 +21,7 @@ jobs:
     name: Promote to Test
     if: github.ref == 'refs/heads/branch' && vars.PROMO_ENABLED == 'true'
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 20
     steps:
       - name: Check the commit ID format
         env:
