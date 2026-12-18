@@ -1,6 +1,6 @@
 name: S24 Promote to Test
 
-# Manual only. You give the commit ID (SHA) to promote. A branch name is never accepted.
+# Manual only! You give the commit ID (SHA) to promote. A branch name is never accepted.
 on:
   workflow_dispatch:
     inputs:
