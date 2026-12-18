@@ -1,6 +1,6 @@
 name: S24 Dev
 
-# A pull request or a push to main that changes the code starts this workflow. You can also start it by hand.
+# A pull request or a push to branch that changes the code starts this workflow. You can also start it by hand.
 on:
   pull_request:
     branches: [branch]
