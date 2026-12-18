@@ -38,7 +38,7 @@ jobs:
           ref: ${{ inputs.commit_id }}
           fetch-depth: 0
           persist-credentials: false
-      - name: Check the commit is on main
+      - name: Check the commit is on branch
         env:
           COMMIT_ID: ${{ inputs.commit_id }}
         run: |
