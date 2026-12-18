@@ -1,6 +1,6 @@
 # Deploy code and job definitions; table/volume setup happens during execution.
 bundle:
-  name: ecomsphere-session17
+  name: ecomsphere-session24
   engine: direct
 include:
   - resources/*.yml
